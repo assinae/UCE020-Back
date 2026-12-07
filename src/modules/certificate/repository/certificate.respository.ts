@@ -16,6 +16,7 @@ import {
 import { and, eq, or, sql, SQL } from 'drizzle-orm';
 import { PgTable, alias } from 'drizzle-orm/pg-core';
 import type { CertificateLayoutSnapshot } from '../pdf/certificate-layout-snapshot';
+import { cargaHorariaCertificadoEvento } from '../carga-horaria-certificado-evento.sql';
 
 export interface EventoCertParaAssinar {
   id: number;
@@ -182,7 +183,7 @@ export class CertificateRepository {
         activityId: sql<number | null>`null`,
         location: tabelaEvento.localizacao,
         activityTitle: tabelaEvento.nome,
-        activityHours: tabelaEvento.cargaHoraria,
+        activityHours: cargaHorariaCertificadoEvento(),
         arquivoPdf: tabelaCertificadoEvento.arquivoPdf,
         assinado: tabelaCertificadoEvento.assinado,
         assinadoEm: tabelaCertificadoEvento.assinadoEm,
@@ -612,7 +613,7 @@ export class CertificateRepository {
         participantName: tabelaUsuario.nome,
         role: tabelaParticipacoes.tipo,
         eventName: tabelaEvento.nome,
-        workloadHours: tabelaEvento.cargaHoraria,
+        workloadHours: cargaHorariaCertificadoEvento(),
         location: tabelaEvento.localizacao,
         dataInicio: tabelaEvento.dataInicio,
         dataFim: tabelaEvento.dataFim,
@@ -933,7 +934,7 @@ export class CertificateRepository {
         participantName: tabelaUsuario.nome,
         role: tabelaParticipacoes.tipo,
         eventName: tabelaEvento.nome,
-        workloadHours: tabelaEvento.cargaHoraria,
+        workloadHours: cargaHorariaCertificadoEvento(),
         location: tabelaEvento.localizacao,
         dataInicio: tabelaEvento.dataInicio,
         dataFim: tabelaEvento.dataFim,

@@ -11,6 +11,7 @@ import {
 import { UpdateUserDto } from "../dto/update-user.dto";
 import { UpdateProfileDto } from "../dto/update-profile.dto";
 import { eq, ne, and, desc, sql } from "drizzle-orm";
+import { cargaHorariaCertificadoEvento } from "src/modules/certificate/carga-horaria-certificado-evento.sql";
 
 // avatarUrl entrou aqui: sem isso, findById/update/findAll nunca devolviam
 // a foto de perfil pro front.
@@ -135,12 +136,18 @@ export class UserRepository {
   }
 
   // Só certificados assinados: os pendentes ainda não foram entregues ao usuário.
+  // Atividades com certificado próprio assinado saem da soma do certificado do
+  // evento, para que as horas delas não contem duas vezes.
   async findSignedCertificateHours(usuarioId: number) {
     const [doEvento, daAtividade] = await Promise.all([
       db
-        .select({ horas: tabelaEvento.cargaHoraria })
+        .select({ horas: cargaHorariaCertificadoEvento(usuarioId) })
         .from(tabelaCertificadoEvento)
         .innerJoin(tabelaEvento, eq(tabelaEvento.id, tabelaCertificadoEvento.eventoId))
+        .innerJoin(tabelaParticipacoes, and(
+          eq(tabelaParticipacoes.usuarioId, tabelaCertificadoEvento.usuarioId),
+          eq(tabelaParticipacoes.eventoId, tabelaCertificadoEvento.eventoId),
+        ))
         .where(and(
           eq(tabelaCertificadoEvento.usuarioId, usuarioId),
           eq(tabelaCertificadoEvento.assinado, true),
