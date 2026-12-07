@@ -496,6 +496,8 @@ export class EventService {
       startDate: atividade.dataInicio,
       endDate: atividade.dataFim,
       eventId: atividade.eventoId,
+      status: atividade.status,
+      gerarCertificado: atividade.gerarCertificado,
       totalInscritos: inscritosPorAtividade.get(atividade.id) ?? 0,
       guests: atividade.convidados.map((vinculo) => ({
         id: vinculo.convidado.id,
