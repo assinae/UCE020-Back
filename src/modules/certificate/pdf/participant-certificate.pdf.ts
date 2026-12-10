@@ -2,6 +2,11 @@ import * as React from 'react';
 import { Document, Page, Text, View, Image, pdf } from '@react-pdf/renderer';
 import { streamToBuffer } from './stream-to-buffer';
 import { certificateStyles as defaultStyles } from './certificate.styles';
+import {
+  renderSignatureStamp,
+  signatureAreaStyle,
+  type AssinaturaCertificado,
+} from './signature-stamp';
 import { formatDate } from './format-date-range';
 import { LOGO_ASSINAE_SRC } from 'src/resources/certificatesConfig/certificate.assets';
 import { shouldRenderDefaultBranding } from './certificate-template';
@@ -26,12 +31,7 @@ export type ParticipantCertificateData = {
   textos?: ParticipantCertificateTexts;
   layoutStyles?: typeof defaultStyles;
   // Dados da assinatura digital (preenchidos no ato da assinatura).
-  assinatura?: {
-    nome: string;
-    data: string; // data/hora formatada
-    codigo: string;
-    qr?: { data: Buffer; format: 'png' };
-  };
+  assinatura?: AssinaturaCertificado;
 };
 
 export type ParticipantCertificateTexts = {
@@ -43,7 +43,7 @@ export type ParticipantCertificateTexts = {
 };
 
 const ROLE_CERT_TITLE: Record<string, string> = {
-  Ouvinte: 'CERTIFICADO DE PARTICIPAÇÃO',
+  Participante: 'CERTIFICADO DE PARTICIPAÇÃO',
   Monitor: 'CERTIFICADO DE MONITORIA',
   Organizador: 'CERTIFICADO DE ORGANIZAÇÃO',
 };
@@ -57,12 +57,12 @@ function buildRoleVerb(
   const article = contextLabel === 'atividade' ? 'na' : 'no';
 
   const verbs: Record<string, string> = {
-    Ouvinte: `participou ${preposition} ${label}`,
+    Participante: `participou ${preposition} ${label}`,
     Monitor: `atuou como monitor ${article} ${label}`,
     Organizador: `atuou como organizador ${preposition} ${label}`,
   };
 
-  return verbs[role] ?? verbs.Ouvinte;
+  return verbs[role] ?? verbs.Participante;
 }
 
 function buildDocument(data: ParticipantCertificateData) {
@@ -182,55 +182,8 @@ function buildDocument(data: ParticipantCertificateData) {
         ),
         e(
           View,
-          { style: styles.templateSignatureArea },
-          data.assinatura
-            ? e(
-                View,
-                { style: styles.signatureStamp },
-                data.assinatura.qr
-                  ? e(
-                      View,
-                      { style: styles.signatureQrWrapper },
-                      e(Image, {
-                        src: data.assinatura.qr,
-                        style: styles.signatureQr,
-                      }),
-                      e(
-                        View,
-                        { style: styles.signatureQrLogoBackground },
-                        e(Image, {
-                          src: LOGO_ASSINAE_SRC,
-                          style: styles.signatureQrLogo,
-                        }),
-                      ),
-                    )
-                  : null,
-                e(
-                  View,
-                  { style: styles.signatureInfo },
-                  e(
-                    Text,
-                    { style: styles.signatureLabel },
-                    'Assinado digitalmente por',
-                  ),
-                  e(
-                    Text,
-                    { style: styles.signatureName },
-                    data.assinatura.nome,
-                  ),
-                  e(
-                    Text,
-                    { style: styles.signatureDate },
-                    `em ${data.assinatura.data}`,
-                  ),
-                  e(
-                    Text,
-                    { style: styles.signatureCode },
-                    `Código de verificação: ${data.assinatura.codigo}`,
-                  ),
-                ),
-              )
-            : null,
+          { style: signatureAreaStyle(styles, data.assinatura, 'template') },
+          renderSignatureStamp(styles, data.assinatura),
         ),
         e(
           View,
@@ -338,55 +291,8 @@ function buildDocument(data: ParticipantCertificateData) {
 
         e(
           View,
-          { style: styles.signatureArea },
-          data.assinatura
-            ? e(
-                View,
-                { style: styles.signatureStamp },
-                data.assinatura.qr
-                  ? e(
-                      View,
-                      { style: styles.signatureQrWrapper },
-                      e(Image, {
-                        src: data.assinatura.qr,
-                        style: styles.signatureQr,
-                      }),
-                      e(
-                        View,
-                        { style: styles.signatureQrLogoBackground },
-                        e(Image, {
-                          src: LOGO_ASSINAE_SRC,
-                          style: styles.signatureQrLogo,
-                        }),
-                      ),
-                    )
-                  : null,
-                e(
-                  View,
-                  { style: styles.signatureInfo },
-                  e(
-                    Text,
-                    { style: styles.signatureLabel },
-                    'Assinado digitalmente por',
-                  ),
-                  e(
-                    Text,
-                    { style: styles.signatureName },
-                    data.assinatura.nome,
-                  ),
-                  e(
-                    Text,
-                    { style: styles.signatureDate },
-                    `em ${data.assinatura.data}`,
-                  ),
-                  e(
-                    Text,
-                    { style: styles.signatureCode },
-                    `Código de verificação: ${data.assinatura.codigo}`,
-                  ),
-                ),
-              )
-            : null,
+          { style: signatureAreaStyle(styles, data.assinatura, 'padrao') },
+          renderSignatureStamp(styles, data.assinatura),
         ),
 
         e(

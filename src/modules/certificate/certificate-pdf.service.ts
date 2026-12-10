@@ -24,6 +24,8 @@ interface EstadoAssinatura {
   assinado: boolean;
   assinadoEm: Date | null;
   assinaturaNome: string | null;
+  assinado2Em: Date | null;
+  assinatura2Nome: string | null;
   codigoVerificacao: string | null;
 }
 
@@ -101,7 +103,7 @@ export class CertificatePdfService {
     const dados = {
       certificateId: cert.id,
       participantName: cert.participantName,
-      role: ({ participante: 'Ouvinte', monitor: 'Monitor', organizador: 'Organizador' } as Record<string, string>)[cert.role.toLowerCase()] ?? cert.role,
+      role: ({ participante: 'Participante', monitor: 'Monitor', organizador: 'Organizador' } as Record<string, string>)[cert.role.toLowerCase()] ?? cert.role,
       eventName: cert.eventName,
       workloadHours: cert.workloadHours,
       location: cert.location,
@@ -211,7 +213,7 @@ export class CertificatePdfService {
     const dados = {
       certificateId: cert.id,
       participantName: cert.participantName,
-      role: ({ participante: 'Ouvinte', monitor: 'Monitor', organizador: 'Organizador' } as Record<string, string>)[cert.role.toLowerCase()] ?? cert.role,
+      role: ({ participante: 'Participante', monitor: 'Monitor', organizador: 'Organizador' } as Record<string, string>)[cert.role.toLowerCase()] ?? cert.role,
       // renderParticipantCertificatePdf só tem um campo de "nome do contexto" —
       // pra atividade, o certificado é sobre a atividade, não o evento inteiro.
       eventName: cert.activityName,
@@ -276,6 +278,10 @@ export class CertificatePdfService {
         assinado: assinatura.assinado,
         assinadoEm: assinatura.assinadoEm,
         assinaturaNome: assinatura.assinaturaNome,
+        // A 2ª assinatura muda o papel, então precisa entrar no ETag: sem isso
+        // o cache devolveria o PDF antigo, com um assinante só.
+        assinado2Em: assinatura.assinado2Em,
+        assinatura2Nome: assinatura.assinatura2Nome,
         codigoVerificacao: assinatura.codigoVerificacao,
       },
     });
@@ -314,6 +320,12 @@ export class CertificatePdfService {
       data: formatarDataHoraAssinatura(cert.assinadoEm),
       codigo: cert.codigoVerificacao,
       qr: qr ? { data: qr, format: 'png' as const } : undefined,
+      segunda: cert.assinado2Em
+        ? {
+            nome: cert.assinatura2Nome ?? 'Organizador',
+            data: formatarDataHoraAssinatura(cert.assinado2Em),
+          }
+        : undefined,
     };
   }
 }

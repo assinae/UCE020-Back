@@ -13,14 +13,17 @@ import {
   tabelaEvento,
   tabelaParticipacoesAtividades,
 } from 'src/db/schema';
-import { and, eq, or, sql, SQL } from 'drizzle-orm';
+import { and, eq, isNull, ne, or, sql, SQL } from 'drizzle-orm';
 import { PgTable, alias } from 'drizzle-orm/pg-core';
 import type { CertificateLayoutSnapshot } from '../pdf/certificate-layout-snapshot';
+import { cargaHorariaCertificadoEvento } from '../carga-horaria-certificado-evento.sql';
 
 export interface EventoCertParaAssinar {
   id: number;
   arquivoPdf: string | null;
   dataEmissao: Date;
+  /** Já existente quando a 2ª assinatura entra; preservado para não invalidar o QR. */
+  codigoVerificacao: string | null;
   participantName: string;
   role: string;
   eventName: string;
@@ -34,6 +37,8 @@ export interface ConvidadoCertParaAssinar {
   id: number;
   arquivoPdf: string | null;
   dataEmissao: Date;
+  /** Já existente quando a 2ª assinatura entra; preservado para não invalidar o QR. */
+  codigoVerificacao: string | null;
   guestName: string;
   role: string;
   eventName: string;
@@ -48,6 +53,8 @@ export interface AtividadeCertParaAssinar {
   id: number;
   arquivoPdf: string | null;
   dataEmissao: Date;
+  /** Já existente quando a 2ª assinatura entra; preservado para não invalidar o QR. */
+  codigoVerificacao: string | null;
   participantName: string;
   role: string;
   activityName: string;
@@ -70,6 +77,15 @@ export interface DadosAssinaturaComuns {
   assinaturaNome: string;
 }
 
+/** 1 = assinatura principal; 2 = segunda assinatura (outro organizador). */
+export type SlotAssinatura = 1 | 2;
+
+/** As três tabelas de certificado têm as mesmas colunas de assinatura. */
+type TabelaCertificado =
+  | typeof tabelaCertificadoEvento
+  | typeof tabelaCertificadoAtividade
+  | typeof tabelaCertificadoConvidado;
+
 export interface CertificadoVerificado {
   tipo: 'evento' | 'atividade' | 'convidado';
   titular: string;
@@ -77,6 +93,8 @@ export interface CertificadoVerificado {
   dataEmissao: Date;
   assinadoEm: Date | null;
   assinaturaNome: string | null;
+  assinado2Em: Date | null;
+  assinatura2Nome: string | null;
   assinaturaEmail: string | null; // email do usuário que assinou
   hashVerificacao: string | null;
 }
@@ -112,6 +130,8 @@ export interface EventoCertParaRender {
   assinado: boolean;
   assinadoEm: Date | null;
   assinaturaNome: string | null;
+  assinado2Em: Date | null;
+  assinatura2Nome: string | null;
   codigoVerificacao: string | null;
   certificadoLayoutSnapshot: CertificateLayoutSnapshot | null;
 }
@@ -138,6 +158,8 @@ export interface ConvidadoCertParaRender {
   assinado: boolean;
   assinadoEm: Date | null;
   assinaturaNome: string | null;
+  assinado2Em: Date | null;
+  assinatura2Nome: string | null;
   codigoVerificacao: string | null;
   certificadoLayoutSnapshot: CertificateLayoutSnapshot | null;
 }
@@ -166,6 +188,8 @@ export interface AtividadeCertParaRender {
   assinado: boolean;
   assinadoEm: Date | null;
   assinaturaNome: string | null;
+  assinado2Em: Date | null;
+  assinatura2Nome: string | null;
   codigoVerificacao: string | null;
   certificadoLayoutSnapshot: CertificateLayoutSnapshot | null;
 }
@@ -182,11 +206,13 @@ export class CertificateRepository {
         activityId: sql<number | null>`null`,
         location: tabelaEvento.localizacao,
         activityTitle: tabelaEvento.nome,
-        activityHours: tabelaEvento.cargaHoraria,
+        activityHours: cargaHorariaCertificadoEvento(),
         arquivoPdf: tabelaCertificadoEvento.arquivoPdf,
         assinado: tabelaCertificadoEvento.assinado,
         assinadoEm: tabelaCertificadoEvento.assinadoEm,
         assinaturaNome: tabelaCertificadoEvento.assinaturaNome,
+        assinado2Em: tabelaCertificadoEvento.assinado2Em,
+        assinatura2Nome: tabelaCertificadoEvento.assinatura2Nome,
         codigoVerificacao: tabelaCertificadoEvento.codigoVerificacao,
         hashVerificacao: tabelaCertificadoEvento.hashVerificacao,
       })
@@ -225,6 +251,8 @@ export class CertificateRepository {
         assinado: tabelaCertificadoConvidado.assinado,
         assinadoEm: tabelaCertificadoConvidado.assinadoEm,
         assinaturaNome: tabelaCertificadoConvidado.assinaturaNome,
+        assinado2Em: tabelaCertificadoConvidado.assinado2Em,
+        assinatura2Nome: tabelaCertificadoConvidado.assinatura2Nome,
         codigoVerificacao: tabelaCertificadoConvidado.codigoVerificacao,
         hashVerificacao: tabelaCertificadoConvidado.hashVerificacao,
       })
@@ -269,6 +297,8 @@ export class CertificateRepository {
         assinado: tabelaCertificadoAtividade.assinado,
         assinadoEm: tabelaCertificadoAtividade.assinadoEm,
         assinaturaNome: tabelaCertificadoAtividade.assinaturaNome,
+        assinado2Em: tabelaCertificadoAtividade.assinado2Em,
+        assinatura2Nome: tabelaCertificadoAtividade.assinatura2Nome,
         codigoVerificacao: tabelaCertificadoAtividade.codigoVerificacao,
         hashVerificacao: tabelaCertificadoAtividade.hashVerificacao,
       })
@@ -292,6 +322,16 @@ export class CertificateRepository {
         ),
       )
       .where(condition);
+  }
+
+  async findEventoNome(eventoId: number): Promise<string | null> {
+    const [evento] = await db
+      .select({ nome: tabelaEvento.nome })
+      .from(tabelaEvento)
+      .where(eq(tabelaEvento.id, eventoId))
+      .limit(1);
+
+    return evento?.nome ?? null;
   }
 
   async findAllByEvent(eventoId: number) {
@@ -597,22 +637,23 @@ export class CertificateRepository {
   async findEventCertificatesToSign(
     eventoId: number,
     incluirAssinados = false,
+    slot: SlotAssinatura = 1,
+    operadorId?: number,
   ): Promise<EventoCertParaAssinar[]> {
-    const cond = incluirAssinados
-      ? eq(tabelaCertificadoEvento.eventoId, eventoId)
-      : and(
-          eq(tabelaCertificadoEvento.eventoId, eventoId),
-          eq(tabelaCertificadoEvento.assinado, false),
-        );
+    const cond = and(
+      eq(tabelaCertificadoEvento.eventoId, eventoId),
+      ...this.condicaoDoSlot(tabelaCertificadoEvento, incluirAssinados, slot, operadorId),
+    );
     return db
       .select({
         id: tabelaCertificadoEvento.id,
         arquivoPdf: tabelaCertificadoEvento.arquivoPdf,
         dataEmissao: tabelaCertificadoEvento.dataEmissao,
+        codigoVerificacao: tabelaCertificadoEvento.codigoVerificacao,
         participantName: tabelaUsuario.nome,
         role: tabelaParticipacoes.tipo,
         eventName: tabelaEvento.nome,
-        workloadHours: tabelaEvento.cargaHoraria,
+        workloadHours: cargaHorariaCertificadoEvento(),
         location: tabelaEvento.localizacao,
         dataInicio: tabelaEvento.dataInicio,
         dataFim: tabelaEvento.dataFim,
@@ -643,18 +684,19 @@ export class CertificateRepository {
   async findGuestCertificatesToSign(
     eventoId: number,
     incluirAssinados = false,
+    slot: SlotAssinatura = 1,
+    operadorId?: number,
   ): Promise<ConvidadoCertParaAssinar[]> {
-    const cond = incluirAssinados
-      ? eq(tabelaAtividade.eventoId, eventoId)
-      : and(
-          eq(tabelaAtividade.eventoId, eventoId),
-          eq(tabelaCertificadoConvidado.assinado, false),
-        );
+    const cond = and(
+      eq(tabelaAtividade.eventoId, eventoId),
+      ...this.condicaoDoSlot(tabelaCertificadoConvidado, incluirAssinados, slot, operadorId),
+    );
     return db
       .select({
         id: tabelaCertificadoConvidado.id,
         arquivoPdf: tabelaCertificadoConvidado.arquivoPdf,
         dataEmissao: tabelaCertificadoConvidado.dataEmissao,
+        codigoVerificacao: tabelaCertificadoConvidado.codigoVerificacao,
         guestName: tabelaConvidado.nome,
         role: tabelaConvidadoAtividade.funcao,
         eventName: tabelaEvento.nome,
@@ -697,18 +739,19 @@ export class CertificateRepository {
   async findActivityCertificatesToSign(
     eventoId: number,
     incluirAssinados = false,
+    slot: SlotAssinatura = 1,
+    operadorId?: number,
   ): Promise<AtividadeCertParaAssinar[]> {
-    const cond = incluirAssinados
-      ? eq(tabelaAtividade.eventoId, eventoId)
-      : and(
-          eq(tabelaAtividade.eventoId, eventoId),
-          eq(tabelaCertificadoAtividade.assinado, false),
-        );
+    const cond = and(
+      eq(tabelaAtividade.eventoId, eventoId),
+      ...this.condicaoDoSlot(tabelaCertificadoAtividade, incluirAssinados, slot, operadorId),
+    );
     return db
       .select({
         id: tabelaCertificadoAtividade.id,
         arquivoPdf: tabelaCertificadoAtividade.arquivoPdf,
         dataEmissao: tabelaCertificadoAtividade.dataEmissao,
+        codigoVerificacao: tabelaCertificadoAtividade.codigoVerificacao,
         participantName: tabelaUsuario.nome,
         role: tabelaParticipacoes.tipo,
         activityName: tabelaAtividade.nome,
@@ -742,33 +785,45 @@ export class CertificateRepository {
   async setEventCertificateSignatures(
     assinaturas: AssinaturaEmLote[],
     comuns: DadosAssinaturaComuns,
+    slot: SlotAssinatura = 1,
+    limparSegunda = false,
   ) {
     await this.gravarAssinaturasEmLote(
       tabelaCertificadoEvento,
       assinaturas,
       comuns,
+      slot,
+      limparSegunda,
     );
   }
 
   async setGuestCertificateSignatures(
     assinaturas: AssinaturaEmLote[],
     comuns: DadosAssinaturaComuns,
+    slot: SlotAssinatura = 1,
+    limparSegunda = false,
   ) {
     await this.gravarAssinaturasEmLote(
       tabelaCertificadoConvidado,
       assinaturas,
       comuns,
+      slot,
+      limparSegunda,
     );
   }
 
   async setActivityCertificateSignatures(
     assinaturas: AssinaturaEmLote[],
     comuns: DadosAssinaturaComuns,
+    slot: SlotAssinatura = 1,
+    limparSegunda = false,
   ) {
     await this.gravarAssinaturasEmLote(
       tabelaCertificadoAtividade,
       assinaturas,
       comuns,
+      slot,
+      limparSegunda,
     );
   }
 
@@ -786,8 +841,26 @@ export class CertificateRepository {
     tabela: PgTable,
     assinaturas: AssinaturaEmLote[],
     comuns: DadosAssinaturaComuns,
+    slot: SlotAssinatura = 1,
+    limparSegunda = false,
   ) {
     if (!assinaturas.length) return;
+
+    // A 2ª assinatura não mexe em código/hash: eles identificam o documento, não
+    // o assinante, e regravá-los invalidaria os QR Codes já distribuídos.
+    if (slot === 2) {
+      const ids = JSON.stringify(assinaturas.map((a) => ({ id: a.id })));
+
+      await db.execute(sql`
+        update ${tabela} as cert
+           set assinado2_em = ${comuns.assinadoEm},
+               assinado_por2 = ${comuns.assinadoPor},
+               assinatura2_nome = ${comuns.assinaturaNome}
+          from json_to_recordset(${ids}::json) as lote(id int)
+         where cert.id = lote.id
+      `);
+      return;
+    }
 
     const lote = JSON.stringify(
       assinaturas.map((a) => ({
@@ -797,6 +870,12 @@ export class CertificateRepository {
       })),
     );
 
+    // Na reassinatura a 2ª assinatura também cai: ela se referia ao documento
+    // antigo, cujo código e hash acabaram de ser trocados.
+    const zerarSegunda = limparSegunda
+      ? sql`, assinado2_em = null, assinado_por2 = null, assinatura2_nome = null`
+      : sql``;
+
     await db.execute(sql`
       update ${tabela} as cert
          set assinado = true,
@@ -804,11 +883,46 @@ export class CertificateRepository {
              assinado_por = ${comuns.assinadoPor},
              assinatura_nome = ${comuns.assinaturaNome},
              codigo_verificacao = lote.codigo,
-             hash_verificacao = lote.hash
+             hash_verificacao = lote.hash${zerarSegunda}
         from json_to_recordset(${lote}::json)
              as lote(id int, codigo text, hash text)
        where cert.id = lote.id
     `);
+  }
+
+  /**
+   * Filtro do estado de assinatura esperado para o slot pedido.
+   *
+   * Slot 2 só aceita certificado que já tem a 1ª assinatura, ainda não tem a 2ª
+   * e cuja 1ª assinatura é de OUTRA pessoa — a mesma pessoa não assina duas vezes.
+   */
+  private condicaoDoSlot(
+    tabela: TabelaCertificado,
+    incluirAssinados: boolean,
+    slot: SlotAssinatura,
+    operadorId?: number,
+  ): SQL[] {
+    // Reassinatura: ignora o estado atual e regrava do zero.
+    if (incluirAssinados) return [];
+
+    if (slot === 1) return [eq(tabela.assinado, false)];
+
+    const condicoes: SQL[] = [
+      eq(tabela.assinado, true),
+      isNull(tabela.assinado2Em),
+    ];
+
+    if (operadorId !== undefined) {
+      // `ne` sozinho descartaria a linha quando o 1º assinante foi apagado
+      // (a coluna vira NULL e a comparação devolve NULL).
+      const outroAssinante = or(
+        isNull(tabela.assinadoPor),
+        ne(tabela.assinadoPor, operadorId),
+      );
+      if (outroAssinante) condicoes.push(outroAssinante);
+    }
+
+    return condicoes;
   }
 
   private readonly resetFields = {
@@ -816,6 +930,9 @@ export class CertificateRepository {
     assinadoEm: null,
     assinadoPor: null,
     assinaturaNome: null,
+    assinado2Em: null,
+    assinadoPor2: null,
+    assinatura2Nome: null,
     codigoVerificacao: null,
     hashVerificacao: null,
   };
@@ -847,6 +964,8 @@ export class CertificateRepository {
         dataEmissao: tabelaCertificadoEvento.dataEmissao,
         assinadoEm: tabelaCertificadoEvento.assinadoEm,
         assinaturaNome: tabelaCertificadoEvento.assinaturaNome,
+        assinado2Em: tabelaCertificadoEvento.assinado2Em,
+        assinatura2Nome: tabelaCertificadoEvento.assinatura2Nome,
         assinaturaEmail: tabelaAssinante.email,
         hashVerificacao: tabelaCertificadoEvento.hashVerificacao,
       })
@@ -873,6 +992,8 @@ export class CertificateRepository {
         dataEmissao: tabelaCertificadoAtividade.dataEmissao,
         assinadoEm: tabelaCertificadoAtividade.assinadoEm,
         assinaturaNome: tabelaCertificadoAtividade.assinaturaNome,
+        assinado2Em: tabelaCertificadoAtividade.assinado2Em,
+        assinatura2Nome: tabelaCertificadoAtividade.assinatura2Nome,
         assinaturaEmail: tabelaAssinante.email,
         hashVerificacao: tabelaCertificadoAtividade.hashVerificacao,
       })
@@ -899,6 +1020,8 @@ export class CertificateRepository {
         dataEmissao: tabelaCertificadoConvidado.dataEmissao,
         assinadoEm: tabelaCertificadoConvidado.assinadoEm,
         assinaturaNome: tabelaCertificadoConvidado.assinaturaNome,
+        assinado2Em: tabelaCertificadoConvidado.assinado2Em,
+        assinatura2Nome: tabelaCertificadoConvidado.assinatura2Nome,
         assinaturaEmail: tabelaAssinante.email,
         hashVerificacao: tabelaCertificadoConvidado.hashVerificacao,
       })
@@ -933,7 +1056,7 @@ export class CertificateRepository {
         participantName: tabelaUsuario.nome,
         role: tabelaParticipacoes.tipo,
         eventName: tabelaEvento.nome,
-        workloadHours: tabelaEvento.cargaHoraria,
+        workloadHours: cargaHorariaCertificadoEvento(),
         location: tabelaEvento.localizacao,
         dataInicio: tabelaEvento.dataInicio,
         dataFim: tabelaEvento.dataFim,
@@ -953,6 +1076,8 @@ export class CertificateRepository {
         assinado: tabelaCertificadoEvento.assinado,
         assinadoEm: tabelaCertificadoEvento.assinadoEm,
         assinaturaNome: tabelaCertificadoEvento.assinaturaNome,
+        assinado2Em: tabelaCertificadoEvento.assinado2Em,
+        assinatura2Nome: tabelaCertificadoEvento.assinatura2Nome,
         codigoVerificacao: tabelaCertificadoEvento.codigoVerificacao,
         certificadoLayoutSnapshot: tabelaEvento.certificadoLayoutSnapshot,
       })
@@ -1003,6 +1128,8 @@ export class CertificateRepository {
         assinado: tabelaCertificadoConvidado.assinado,
         assinadoEm: tabelaCertificadoConvidado.assinadoEm,
         assinaturaNome: tabelaCertificadoConvidado.assinaturaNome,
+        assinado2Em: tabelaCertificadoConvidado.assinado2Em,
+        assinatura2Nome: tabelaCertificadoConvidado.assinatura2Nome,
         codigoVerificacao: tabelaCertificadoConvidado.codigoVerificacao,
         certificadoLayoutSnapshot: tabelaEvento.certificadoLayoutSnapshot,
       })
@@ -1061,6 +1188,8 @@ export class CertificateRepository {
         assinado: tabelaCertificadoAtividade.assinado,
         assinadoEm: tabelaCertificadoAtividade.assinadoEm,
         assinaturaNome: tabelaCertificadoAtividade.assinaturaNome,
+        assinado2Em: tabelaCertificadoAtividade.assinado2Em,
+        assinatura2Nome: tabelaCertificadoAtividade.assinatura2Nome,
         codigoVerificacao: tabelaCertificadoAtividade.codigoVerificacao,
         certificadoLayoutSnapshot: tabelaEvento.certificadoLayoutSnapshot,
         certificadoTitulo: tabelaEvento.certificadoTitulo,
