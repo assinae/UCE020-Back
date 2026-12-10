@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { assertEventOrganizer } from 'src/common/helpers/assert-event-organizer.helper';
 import { EmailService } from '../email/email.service';
@@ -21,6 +21,8 @@ export interface ResultadoEnvio {
  */
 @Injectable()
 export class CertificateMailService {
+  private readonly logger = new Logger(CertificateMailService.name);
+
   constructor(
     private readonly repo: CertificateRepository,
     private readonly emailService: EmailService,
@@ -78,10 +80,15 @@ export class CertificateMailService {
         });
         enviados += 1;
       } catch (error) {
-        falhas.push({
-          destinatario: cert.participantEmail,
-          motivo: error instanceof Error ? error.message : 'Erro desconhecido',
-        });
+        const motivo = error instanceof Error ? error.message : 'Erro desconhecido';
+
+        // Sem isto o motivo só existia no corpo da resposta, e quem estava
+        // olhando o servidor não via nada.
+        this.logger.error(
+          `Falha ao enviar certificado para ${cert.participantEmail}: ${motivo}`,
+        );
+
+        falhas.push({ destinatario: cert.participantEmail, motivo });
       }
     }
 
