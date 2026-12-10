@@ -7,8 +7,10 @@ import {
   Query,
   ParseIntPipe,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -20,6 +22,7 @@ import {
 } from '@nestjs/swagger';
 import { CertificateService } from '../certificate.service';
 import { CertificateMailService } from '../certificate-mail.service';
+import { CertificateBundleService } from '../certificate-bundle.service';
 import type { RequestWithUser } from 'src/common/types/request-with-user.type';
 import { JwtAuthGuard } from 'src/modules/auth/jwt/jwt-auth.guard';
 
@@ -31,6 +34,7 @@ export class CertificateController {
   constructor(
     private readonly certificateService: CertificateService,
     private readonly certificateMailService: CertificateMailService,
+    private readonly certificateBundleService: CertificateBundleService,
   ) {}
 
   @Get()
@@ -49,6 +53,44 @@ export class CertificateController {
       page,
       limit,
     );
+  }
+
+  @Get('download-all')
+  @ApiOperation({
+    summary:
+      'Baixar um .zip com todos os certificados assinados do evento, um PDF por pessoa',
+  })
+  @ApiOkResponse({ description: 'Arquivo .zip com os certificados assinados.' })
+  @ApiNotFoundResponse({
+    description: 'Evento não encontrado ou sem certificado assinado.',
+  })
+  @ApiUnauthorizedResponse({ description: 'Token ausente ou inválido' })
+  async downloadSignedCertificates(
+    @Param('eventoId', ParseIntPipe) eventoId: number,
+    @Req() req: RequestWithUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename, total } =
+      await this.certificateBundleService.buildSignedCertificatesZip(
+        eventoId,
+        req.user.sub,
+      );
+
+    const ascii = filename
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\x20-\x7E]/g, '');
+
+    // @Res() desliga o ResponseInterceptor de propósito: o envelope
+    // { statusCode, data } corromperia o binário do arquivo.
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    );
+    res.setHeader('X-Certificates-Count', String(total));
+    res.setHeader('Content-Length', buffer.length);
+    res.send(buffer);
   }
 
   @Post('send-emails')
