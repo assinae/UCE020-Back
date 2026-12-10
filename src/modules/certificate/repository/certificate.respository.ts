@@ -324,6 +324,16 @@ export class CertificateRepository {
       .where(condition);
   }
 
+  async findEventoNome(eventoId: number): Promise<string | null> {
+    const [evento] = await db
+      .select({ nome: tabelaEvento.nome })
+      .from(tabelaEvento)
+      .where(eq(tabelaEvento.id, eventoId))
+      .limit(1);
+
+    return evento?.nome ?? null;
+  }
+
   async findAllByEvent(eventoId: number) {
     const [userRows, guestRows, activityRows] = await Promise.all([
       this.userCertificateQuery(eq(tabelaCertificadoEvento.eventoId, eventoId)),

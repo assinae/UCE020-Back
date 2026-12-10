@@ -3,8 +3,10 @@ import {
   Controller,
   Get,
   Param,
+  Post,
   Query,
   ParseIntPipe,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -13,9 +15,12 @@ import {
   ApiOkResponse,
   ApiNotFoundResponse,
   ApiUnauthorizedResponse,
+  ApiOperation,
   ApiQuery,
 } from '@nestjs/swagger';
 import { CertificateService } from '../certificate.service';
+import { CertificateMailService } from '../certificate-mail.service';
+import type { RequestWithUser } from 'src/common/types/request-with-user.type';
 import { JwtAuthGuard } from 'src/modules/auth/jwt/jwt-auth.guard';
 
 @ApiTags('certificate')
@@ -23,7 +28,10 @@ import { JwtAuthGuard } from 'src/modules/auth/jwt/jwt-auth.guard';
 @UseGuards(JwtAuthGuard)
 @Controller('event/:eventoId/certificate')
 export class CertificateController {
-  constructor(private readonly certificateService: CertificateService) {}
+  constructor(
+    private readonly certificateService: CertificateService,
+    private readonly certificateMailService: CertificateMailService,
+  ) {}
 
   @Get()
   @ApiOkResponse({ description: 'Lista de certificados do evento' })
@@ -40,6 +48,26 @@ export class CertificateController {
       eventoId,
       page,
       limit,
+    );
+  }
+
+  @Post('send-emails')
+  @ApiOperation({
+    summary:
+      'Enviar por e-mail, aos participantes, o aviso de que o certificado saiu',
+  })
+  @ApiOkResponse({ description: 'E-mails enviados.' })
+  @ApiNotFoundResponse({
+    description: 'Evento não encontrado ou sem certificado assinado para enviar.',
+  })
+  @ApiUnauthorizedResponse({ description: 'Token ausente ou inválido' })
+  sendCertificateEmails(
+    @Param('eventoId', ParseIntPipe) eventoId: number,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.certificateMailService.sendEventCertificates(
+      eventoId,
+      req.user.sub,
     );
   }
 

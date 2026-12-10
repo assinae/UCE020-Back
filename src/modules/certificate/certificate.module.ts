@@ -1,7 +1,9 @@
 // src/modules/certificate/certificate.module.ts
 import { Module } from '@nestjs/common';
 import { CertificateService } from './certificate.service';
+import { CertificateMailService } from './certificate-mail.service';
 import { AuthModule } from '../auth/auth.module';
+import { EmailModule } from '../email/email.module';
 import { CertificateRepository } from './repository/certificate.respository';
 import { CertificateMeController } from './controller/certificate-me.controller';
 import { CertificateController } from './controller/certificate.controller';
@@ -16,7 +18,7 @@ import { CertificateSignatureController } from './signature/certificate-signatur
 import { CertificateVerificationController } from './signature/certificate-verification.controller';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, EmailModule],
   // A ordem importa: rotas mais específicas primeiro. CertificateMeController
   // (`certificate/me`) e CertificatePdfController (`certificate/:id/pdf`) ficam
   // antes de CertificateDetailController (`certificate/:id`) para não serem
@@ -34,6 +36,7 @@ import { CertificateVerificationController } from './signature/certificate-verif
   ],
   providers: [
     CertificateService,
+    CertificateMailService,
     CertificatePdfService,
     CertificateRepository,
     CertificateSignatureService,
