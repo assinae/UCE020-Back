@@ -2,6 +2,7 @@
 import { Module } from '@nestjs/common';
 import { CertificateService } from './certificate.service';
 import { CertificateMailService } from './certificate-mail.service';
+import { CertificateBundleService } from './certificate-bundle.service';
 import { AuthModule } from '../auth/auth.module';
 import { EmailModule } from '../email/email.module';
 import { CertificateRepository } from './repository/certificate.respository';
@@ -37,6 +38,7 @@ import { CertificateVerificationController } from './signature/certificate-verif
   providers: [
     CertificateService,
     CertificateMailService,
+    CertificateBundleService,
     CertificatePdfService,
     CertificateRepository,
     CertificateSignatureService,
