@@ -4,6 +4,20 @@ import { assertEventOrganizer } from 'src/common/helpers/assert-event-organizer.
 import { CertificateRepository } from '../repository/certificate.respository';
 import { gerarAssinatura, normalizarCodigo } from './verification-hash';
 import { formatBahiaDate } from 'src/common/helpers/bahia-date.helper';
+import type {
+  AtividadeCertParaAssinar,
+  ConvidadoCertParaAssinar,
+  EventoCertParaAssinar,
+  SlotAssinatura,
+} from '../repository/certificate.respository';
+
+interface CertificadosDoEvento {
+  evento: EventoCertParaAssinar[];
+  convidado: ConvidadoCertParaAssinar[];
+  atividade: AtividadeCertParaAssinar[];
+}
+
+const VAZIO: CertificadosDoEvento = { evento: [], convidado: [], atividade: [] };
 
 @Injectable()
 export class CertificateSignatureService {
@@ -21,19 +35,22 @@ export class CertificateSignatureService {
     const assinanteNome =
       (await this.repo.findUsuarioNome(userId)) ?? 'Organizador';
 
-    const [eventoCerts, convidadoCerts, atividadeCerts] = await Promise.all([
-      this.repo.findEventCertificatesToSign(eventoId, force),
-      this.repo.findGuestCertificatesToSign(eventoId, force),
-      this.repo.findActivityCertificatesToSign(eventoId, force),
+    // Slot 1: certificados ainda sem assinatura.
+    // Slot 2: já assinados por OUTRO organizador e sem a segunda assinatura.
+    // Na reassinatura (`force`) tudo volta para o slot 1, do zero.
+    const [primeiraVia, segundaVia] = await Promise.all([
+      this.buscarCertificados(eventoId, force, 1),
+      force
+        ? Promise.resolve(VAZIO)
+        : this.buscarCertificados(eventoId, false, 2, userId),
     ]);
 
-    const total =
-      eventoCerts.length + convidadoCerts.length + atividadeCerts.length;
+    const total = this.contar(primeiraVia) + this.contar(segundaVia);
     if (total === 0) {
       throw new NotFoundException(
         force
           ? 'Nenhum certificado encontrado para este evento.'
-          : 'Nenhum certificado pendente de assinatura para este evento.',
+          : 'Nenhum certificado disponível para a sua assinatura. Os certificados deste evento já estão assinados por você ou já têm as duas assinaturas permitidas.',
       );
     }
 
@@ -42,6 +59,7 @@ export class CertificateSignatureService {
       certificadoId: number;
       titular: string;
       codigoVerificacao: string;
+      ordem: SlotAssinatura;
     }[] = [];
 
     const assinadoEm = new Date();
@@ -51,80 +69,98 @@ export class CertificateSignatureService {
       assinaturaNome: assinanteNome,
     };
 
-    const assinaturasEvento = eventoCerts.map((cert) => {
-      const { codigo, hash } = gerarAssinatura({
-        tipo: 'evento',
-        certificadoId: cert.id,
-        titularNome: cert.participantName,
-        dataEmissao: cert.dataEmissao,
-      });
+    const preparar = (
+      certificados: CertificadosDoEvento,
+      slot: SlotAssinatura,
+    ) => {
+      const paraLote = (
+        tipo: 'evento' | 'atividade' | 'convidado',
+        id: number,
+        titular: string,
+        dataEmissao: Date,
+        codigoExistente: string | null,
+      ) => {
+        // Na 2ª assinatura o par código/hash do documento é preservado; gerar um
+        // novo invalidaria os QR Codes já entregues aos participantes.
+        const { codigo, hash } =
+          slot === 2 && codigoExistente
+            ? { codigo: codigoExistente, hash: '' }
+            : gerarAssinatura({ tipo, certificadoId: id, titularNome: titular, dataEmissao });
 
-      resultados.push({
-        tipo: 'evento',
-        certificadoId: cert.id,
-        titular: cert.participantName,
-        codigoVerificacao: codigo,
-      });
+        resultados.push({
+          tipo,
+          certificadoId: id,
+          titular,
+          codigoVerificacao: codigo,
+          ordem: slot,
+        });
 
-      return { id: cert.id, codigoVerificacao: codigo, hashVerificacao: hash };
-    });
+        return { id, codigoVerificacao: codigo, hashVerificacao: hash };
+      };
 
-    const assinaturasAtividade = atividadeCerts.map((cert) => {
-      const { codigo, hash } = gerarAssinatura({
-        tipo: 'atividade',
-        certificadoId: cert.id,
-        titularNome: cert.participantName,
-        dataEmissao: cert.dataEmissao,
-      });
+      return {
+        evento: certificados.evento.map((cert) =>
+          paraLote('evento', cert.id, cert.participantName, cert.dataEmissao, cert.codigoVerificacao),
+        ),
+        atividade: certificados.atividade.map((cert) =>
+          paraLote('atividade', cert.id, cert.participantName, cert.dataEmissao, cert.codigoVerificacao),
+        ),
+        convidado: certificados.convidado.map((cert) =>
+          paraLote('convidado', cert.id, cert.guestName, cert.dataEmissao, cert.codigoVerificacao),
+        ),
+      };
+    };
 
-      resultados.push({
-        tipo: 'atividade',
-        certificadoId: cert.id,
-        titular: cert.participantName,
-        codigoVerificacao: codigo,
-      });
+    const lotes: [ReturnType<typeof preparar>, SlotAssinatura][] = [
+      [preparar(primeiraVia, 1), 1],
+      [preparar(segundaVia, 2), 2],
+    ];
 
-      return { id: cert.id, codigoVerificacao: codigo, hashVerificacao: hash };
-    });
+    for (const [lote, slot] of lotes) {
+      await Promise.all([
+        this.repo.setEventCertificateSignatures(lote.evento, comuns, slot, force),
+        this.repo.setActivityCertificateSignatures(lote.atividade, comuns, slot, force),
+        this.repo.setGuestCertificateSignatures(lote.convidado, comuns, slot, force),
+      ]);
+    }
 
-    const assinaturasConvidado = convidadoCerts.map((cert) => {
-      const { codigo, hash } = gerarAssinatura({
-        tipo: 'convidado',
-        certificadoId: cert.id,
-        titularNome: cert.guestName,
-        dataEmissao: cert.dataEmissao,
-      });
-
-      resultados.push({
-        tipo: 'convidado',
-        certificadoId: cert.id,
-        titular: cert.guestName,
-        codigoVerificacao: codigo,
-      });
-
-      return { id: cert.id, codigoVerificacao: codigo, hashVerificacao: hash };
-    });
-
-    await Promise.all([
-      this.repo.setEventCertificateSignatures(assinaturasEvento, comuns),
-      this.repo.setActivityCertificateSignatures(assinaturasAtividade, comuns),
-      this.repo.setGuestCertificateSignatures(assinaturasConvidado, comuns),
-    ]);
-
-    const assinados =
-      assinaturasEvento.length +
-      assinaturasAtividade.length +
-      assinaturasConvidado.length;
+    const assinados = resultados.length;
+    const comoSegunda = resultados.filter((r) => r.ordem === 2).length;
 
     return {
       message: `${assinados} certificado(s) assinado(s) em lote.`,
       data: {
         assinados,
+        comoPrimeiraAssinatura: assinados - comoSegunda,
+        comoSegundaAssinatura: comoSegunda,
         reassinatura: force,
         assinante: assinanteNome,
         certificados: resultados,
       },
     };
+  }
+
+  private async buscarCertificados(
+    eventoId: number,
+    force: boolean,
+    slot: SlotAssinatura,
+    operadorId?: number,
+  ): Promise<CertificadosDoEvento> {
+    const [evento, convidado, atividade] = await Promise.all([
+      this.repo.findEventCertificatesToSign(eventoId, force, slot, operadorId),
+      this.repo.findGuestCertificatesToSign(eventoId, force, slot, operadorId),
+      this.repo.findActivityCertificatesToSign(eventoId, force, slot, operadorId),
+    ]);
+
+    return { evento, convidado, atividade };
+  }
+
+  private contar(certificados: CertificadosDoEvento): number {
+    return (
+      certificados.evento.length +
+      certificados.convidado.length +
+      certificados.atividade.length
+    );
   }
 
   /** Verificação pública de autenticidade de um certificado pelo código. */
@@ -150,6 +186,8 @@ export class CertificateSignatureService {
         assinadoEm: formatBahiaDate(cert.assinadoEm),
         assinadoPor: cert.assinaturaNome,
         assinadoPorEmail: cert.assinaturaEmail,
+        assinadoPor2: cert.assinatura2Nome,
+        assinadoEm2: cert.assinado2Em ? formatBahiaDate(cert.assinado2Em) : null,
         hash: cert.hashVerificacao,
       },
     };

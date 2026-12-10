@@ -222,6 +222,14 @@ export const tabelaCertificadoEvento = pgTable('certificado_evento', {
     onDelete: 'set null',
   }),
   assinaturaNome: text('assinatura_nome'), //nome do assinante estampado no PDF
+  // --- Segunda assinatura (opcional): outro organizador do mesmo evento ---
+  // O código e o hash seguem únicos por certificado: identificam o documento,
+  // não o assinante, então a 2ª assinatura não invalida o QR já distribuído.
+  assinado2Em: timestamp('assinado2_em', { withTimezone: true }),
+  assinadoPor2: integer('assinado_por2').references(() => tabelaUsuario.id, {
+    onDelete: 'set null',
+  }),
+  assinatura2Nome: text('assinatura2_nome'),
   codigoVerificacao: text('codigo_verificacao'), //código público usado na verificação
   hashVerificacao: text('hash_verificacao'), //hash de integridade do documento assinado
 });
@@ -244,6 +252,14 @@ export const tabelaCertificadoAtividade = pgTable('certificado_atividade', {
     onDelete: 'set null',
   }),
   assinaturaNome: text('assinatura_nome'),
+  // --- Segunda assinatura (opcional): outro organizador do mesmo evento ---
+  // O código e o hash seguem únicos por certificado: identificam o documento,
+  // não o assinante, então a 2ª assinatura não invalida o QR já distribuído.
+  assinado2Em: timestamp('assinado2_em', { withTimezone: true }),
+  assinadoPor2: integer('assinado_por2').references(() => tabelaUsuario.id, {
+    onDelete: 'set null',
+  }),
+  assinatura2Nome: text('assinatura2_nome'),
   codigoVerificacao: text('codigo_verificacao'),
   hashVerificacao: text('hash_verificacao'),
 });
@@ -266,6 +282,14 @@ export const tabelaCertificadoConvidado = pgTable('certificado_convidado', {
     onDelete: 'set null',
   }),
   assinaturaNome: text('assinatura_nome'),
+  // --- Segunda assinatura (opcional): outro organizador do mesmo evento ---
+  // O código e o hash seguem únicos por certificado: identificam o documento,
+  // não o assinante, então a 2ª assinatura não invalida o QR já distribuído.
+  assinado2Em: timestamp('assinado2_em', { withTimezone: true }),
+  assinadoPor2: integer('assinado_por2').references(() => tabelaUsuario.id, {
+    onDelete: 'set null',
+  }),
+  assinatura2Nome: text('assinatura2_nome'),
   codigoVerificacao: text('codigo_verificacao'),
   hashVerificacao: text('hash_verificacao'),
 });

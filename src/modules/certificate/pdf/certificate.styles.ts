@@ -157,6 +157,20 @@ export const certificateStyles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  // Duas assinaturas ocupam três colunas (assinante, QR, assinante), então a
+  // caixa precisa ser mais larga — e `marginLeft` é metade da largura, senão
+  // o bloco sai do centro da folha.
+  templateSignatureAreaDouble: {
+    position: 'absolute',
+    left: '50%',
+    bottom: 24,
+    width: 440,
+    height: 78,
+    marginLeft: -220,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
   templateFooterSection: {
     position: 'absolute',
     left: 64,
@@ -396,6 +410,14 @@ export const certificateStyles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  signatureAreaDouble: {
+    width: '100%',
+    height: 78,
+    marginTop: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
   // Bloco de assinatura centralizado: QR + (logo, "assinado por", nome, data, código)
   signatureStamp: {
     flexDirection: 'row',
@@ -403,6 +425,23 @@ export const certificateStyles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 60,
+  },
+
+  // Três colunas de largura fixa: sem isso um nome comprido empurraria o bloco
+  // vizinho e as assinaturas se sobreporiam.
+  signatureStampDouble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    height: 78,
+  },
+
+  signatureQrColumn: {
+    width: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
   },
 
   signatureQrWrapper: {
@@ -441,6 +480,33 @@ export const certificateStyles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  /** Coluna da esquerda no carimbo duplo: encosta o texto no QR do centro. */
+  signatureInfoRight: {
+    width: 170,
+    height: 64,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    textAlign: 'right',
+  },
+
+  /** Coluna da direita no carimbo duplo, com a mesma largura da esquerda. */
+  signatureInfoLeft: {
+    width: 170,
+    height: 64,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+
+  /** Nome no carimbo duplo: corta em duas linhas em vez de empurrar o vizinho. */
+  signatureNameClamped: {
+    fontSize: 11,
+    fontWeight: 700,
+    color: '#0F1D35',
+    lineHeight: 1.25,
+    maxLines: 2,
+    textOverflow: 'ellipsis',
+  },
+
   signatureLabel: {
     fontSize: 7.5,
     fontWeight: 400,
@@ -464,6 +530,14 @@ export const certificateStyles = StyleSheet.create({
     fontSize: 7.5,
     fontWeight: 400,
     color: '#94A3B8',
+  },
+
+  /** Código sob o QR no carimbo duplo — impresso uma vez só. */
+  signatureCodeCentered: {
+    fontSize: 6.5,
+    fontWeight: 400,
+    color: '#94A3B8',
+    textAlign: 'center',
   },
 
   // Seção fixa de Apoio (logo UEFS)

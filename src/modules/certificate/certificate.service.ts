@@ -343,6 +343,8 @@ export class CertificateService {
     assinado: boolean;
     assinadoEm: Date | null;
     assinaturaNome: string | null;
+    assinado2Em: Date | null;
+    assinatura2Nome: string | null;
     codigoVerificacao: string | null;
     hashVerificacao: string | null;
     kind: 'user' | 'guest' | 'activity';
@@ -367,6 +369,8 @@ export class CertificateService {
       status: row.assinado ? 'Assinado' : 'Pendente',
       assinadoEm: row.assinadoEm ? formatBahiaDate(row.assinadoEm) : null,
       assinadoPor: row.assinaturaNome,
+      assinadoEm2: row.assinado2Em ? formatBahiaDate(row.assinado2Em) : null,
+      assinadoPor2: row.assinatura2Nome,
       codigoVerificacao: row.codigoVerificacao,
       hash: row.hashVerificacao,
     };
